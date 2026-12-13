@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.aireader.shell</string>
+    <key>CFBundleName</key>
+    <string>AI听读助手</string>
+    <key>CFBundleDisplayName</key>
+    <string>AI 听读助手</string>
+    <key>CFBundleExecutable</key>
+    <string>AI听读助手</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1</string>
+    <key>CFBundleVersion</key>
+	<string>16</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>用听读助手朗读（到结尾）</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>readToEndService</string>
+            <key>NSPortName</key>
+            <string>AI听读助手</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>public.utf8-plain-text</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>只读所选（听读助手）</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>readSelectionService</string>
+            <key>NSPortName</key>
+            <string>AI听读助手</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>public.utf8-plain-text</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict><key>default</key><string>听所选重点（AI 听读助手）</string></dict>
+            <key>NSMessage</key>
+            <string>listenHighlightsService</string>
+            <key>NSPortName</key>
+            <string>AI听读助手</string>
+            <key>NSSendTypes</key>
+            <array><string>public.utf8-plain-text</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

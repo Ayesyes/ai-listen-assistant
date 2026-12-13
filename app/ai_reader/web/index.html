@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 听读助手</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --line: #e5e7eb;
+    --text: #1f2937; --muted: #6b7280; --accent: #2563eb;
+    --good: #059669; --warn: #d97706; --bad: #dc2626;
+  }
+  kbd { font: 13px -apple-system, sans-serif; border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; background: var(--card); color: var(--text); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .pill {
+    padding: 3px 12px; border-radius: 999px; font-size: 13px;
+    background: #eef2ff; color: var(--accent);
+  }
+  .pill.idle { background: #f3f4f6; color: var(--muted); }
+  .pill.playing { background: #ecfdf5; color: var(--good); }
+  .pill.paused { background: #fffbeb; color: var(--warn); }
+  button, select {
+    font: inherit; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); padding: 5px 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { opacity: .9; color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  main { max-width: 880px; margin: 0 auto; padding: 20px 24px 80px; }
+  .sources { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .chip {
+    padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--card); cursor: pointer; font-size: 13px;
+  }
+  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 20px; margin-bottom: 14px;
+  }
+  .card .meta {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    color: var(--muted); font-size: 13px; margin-bottom: 8px;
+  }
+  .badge {
+    padding: 1px 10px; border-radius: 999px; font-size: 12px;
+    background: #eef2ff; color: var(--accent);
+  }
+  .badge.status-ready { background: #ecfdf5; color: var(--good); }
+  .badge.status-new { background: #f3f4f6; color: var(--muted); }
+  .body-text { white-space: pre-wrap; margin: 8px 0; }
+  .body-text.clip {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden; white-space: normal;
+  }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .summary {
+    margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 12px;
+  }
+  .summary h4 { margin: 6px 0; font-size: 14px; }
+  .summary ul { margin: 4px 0 8px; padding-left: 20px; }
+  .item-row {
+    border-left: 3px solid var(--warn); padding: 4px 10px; margin: 6px 0;
+    background: #fffbeb; border-radius: 0 8px 8px 0; font-size: 14px;
+  }
+  .item-row .ev { color: var(--muted); font-size: 12px; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 0; }
+  .original-para { white-space:pre-wrap; padding:12px; border-left:3px solid transparent; margin:6px 0; }
+  .original-para.active { background:#fffbeb; border-left-color:#d97706; }
+  .highlight-sentence {padding:10px 0; border-bottom:1px solid var(--line);}
+  #sourceFields, #historyFields { border: 0; padding: 0; margin: 12px 0; min-width: 0; }
+  #sourceChoices { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+  #historyHours, #retentionDays { width: 6em; }
+  #historyFields { border-top: 1px solid var(--line); padding-top: 12px; }
+  #historyFields .hint { margin: 8px 0; }
+  button.danger { color: var(--bad); }
+  button.danger:hover { border-color: var(--bad); }
+  .foot { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+  .preview-only,
+  html[data-public-preview="true"] .preview-excluded { display: none; }
+  html[data-public-preview="true"] .preview-only { display: revert; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎧 AI 听读助手</h1>
+  <span id="playerPill" class="pill idle">空闲</span>
+  <span id="playerDetail" class="hint" style="margin:0"></span>
+  <span style="flex:1"></span>
+  <label class="hint" style="margin:0">音色
+    <select id="voiceSel"><option>Serena</option><option>Uncle_Fu</option></select>
+  </label>
+  <label class="hint" style="margin:0">语速
+    <select id="rateSel">
+      <option value="0.8">0.8×</option><option value="1" selected>1.0×</option>
+      <option value="1.2">1.2×</option><option value="1.5">1.5×</option>
+    </select>
+  </label>
+  <button id="pauseBtn">暂停</button>
+  <button id="stopBtn">停止</button>
+</header>
+
+<main>
+  <div class="sources" id="sourceChips">
+    <span class="chip active" data-source="all">全部来源</span>
+  </div>
+  <p class="hint preview-excluded"><b>跨应用听重点</b>　选中文字后点「听所选重点」，或按 <kbd>⌃⌥⌘L</kbd>。没有浮条时，试试右键的「服务」，也可以把文字粘贴到下方。</p>
+  <p class="hint preview-only">导入文字后，在列表中选择「朗读原文」。语音在本机生成，播放由你控制。</p>
+  <details class="card" id="sourceSettings">
+    <summary>来源与隐私 · <span id="sourceState">加载中</span></summary>
+    <p class="hint">选区和粘贴无需开启自动接入。开启来源后，助手会只读对应应用的本机会话文件，把已完成的回复和可确认同一回合的问题保存到本机，不会自动朗读。</p>
+    <form id="sourceForm">
+      <fieldset id="sourceFields" disabled>
+        <legend>自动接入</legend>
+        <div id="sourceChoices"></div>
+        <label>历史回填 <input id="historyHours" type="number" min="0" step="any" value="0" required> 小时</label>
+        <p class="hint">填 0 时只导入开启后可确认完成时间的回复。允许回填时，缺少时间的记录可能会按首次发现时间导入。关闭来源或缩短回填范围后，已经导入的记录仍保存在本机。</p>
+        <button type="submit">保存接入设置</button>
+      </fieldset>
+      <p id="sourceResult" role="status" class="hint"></p>
+    </form>
+    <fieldset id="historyFields" disabled>
+      <legend>本机历史</legend>
+      <form id="retentionForm">
+        <label>自动保留 <input id="retentionDays" type="number" min="0" max="3650" step="1" required> 天</label>
+        <button type="submit">保存保留期限</button>
+        <p class="hint">输入 0 即不自动清理。保存后会清理已超期的记录，正在播放或暂停的这条会在停止或播完后清理。</p>
+      </form>
+      <button type="button" class="danger" id="clearHistory">清除本机听读历史…</button>
+      <div id="clearHistoryConfirmation" hidden>
+        <p class="hint" id="clearHistoryScope">停止当前播放并清除本机原文、同回合问题、<span class="preview-excluded">摘要、听稿、</span>播放进度及朗读缓存。只保留去重标识和校验值，让已清除的回复不会再次自动导入。来源应用里的对话仍可查看。</p>
+        <div class="actions">
+          <button type="button" id="cancelClearHistory">取消</button>
+          <button type="button" class="danger" id="confirmClearHistory" aria-describedby="clearHistoryScope">确认清除</button>
+        </div>
+      </div>
+      <p id="historyResult" role="status" class="hint"></p>
+    </fieldset>
+  </details>
+  <details class="card preview-excluded" id="modelSettings">
+    <summary>AI 听稿设置 · <span id="modelState">未启用</span></summary>
+    <p><label>听稿服务商 <select id="modelProvider" onchange="changeProvider()"></select></label></p>
+    <p><label>模型名称 <input id="modelName" type="text" autocomplete="off" placeholder="填写账号支持的模型名称"></label></p>
+    <p id="disclosure">选择听稿服务商后显示可发送的数据范围。</p>
+    <p class="hint">这里只接各服务商的标准 API。DeepSeek 按量付费；GLM 不使用 Coding Plan 编程套餐端点。发声仍由本机语音模型完成。</p>
+    <label><input type="checkbox" id="cloudEnabled"> 我同意上述发送范围，启用 AI 听稿</label>
+    <p><label>所选服务商的标准 API Key（仅保存在本机私有文件，不回显）<br><input id="apiKey" type="password" autocomplete="new-password" placeholder="已配置时可留空" style="width:100%;padding:8px"></label></p>
+    <button onclick="saveModelSettings()">保存设置</button> <span id="settingsResult" role="status"></span>
+  </details>
+  <section id="jobStatus" class="card preview-excluded" role="status" hidden></section>
+  <section id="originalPanel" class="card" hidden>
+    <h3>本条原文</h3><label class="preview-excluded"><input id="followAudio" type="checkbox" checked> 跟随朗读段落</label>
+    <button onclick="document.querySelector('#originalPanel').hidden=true">收起原文</button>
+    <div id="originalParagraphs"></div>
+  </section>
+  <div class="card">
+    <div class="meta"><span class="badge">复制内容</span><span>粘贴文章、文档或其他 AI 的回答</span></div>
+    <textarea id="pasteBox" rows="3" style="width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px" placeholder="粘贴要听的内容，建议仅包含一条回复或一篇文章。"></textarea>
+    <div class="actions">
+      <button class="primary preview-excluded" onclick="listenPasted()">听这段重点</button>
+      <button class="preview-excluded" onclick="ingestText()">只导入列表</button>
+      <button class="primary preview-only" onclick="ingestText()">导入文字</button>
+    </div>
+  </div>
+  <div id="list"></div>
+  <p class="foot">运行数据保存在本机（~/Library/Caches|Application Support/ai-listen-assistant）· 仅监听 127.0.0.1</p>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const publicPreview = document.documentElement.dataset.publicPreview === "true";
+let filter = "all";
+let items = [];
+const rendered = new Map();      // id -> 卡片签名（未变不重绘）
+const summaryData = new Map();   // id -> 摘要对象（已取过的不重复请求）
+const expanded = new Set();      // 展开全文的条目
+let renderedChipsKey = "";
+let lastStatus = "";
+let currentJob = null, originalItem = null, lastParagraph = null;
+const pendingClicks = new Set();
+let historyRevision = 0;
+function esc(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c])); }
+function renderSourceSettings(settings) {
+  const labels = settings.sources.map(source => {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.source = source.id;
+    input.checked = source.enabled;
+    const label = document.createElement("label");
+    label.append(input, " " + source.name);
+    return label;
+  });
+  $("#sourceChoices").replaceChildren(...labels);
+  $("#historyHours").value = settings.history_lookback_hours;
+  $("#historyHours").max = settings.max_history_lookback_hours;
+  const active = settings.sources.filter(source => source.enabled).length;
+  $("#sourceState").textContent = active ? `已开启 ${active} 个来源` : "自动接入已关闭";
+}
+async function loadSourceSettings() {
+  try {
+    const settings = await api("/api/source-settings");
+    renderSourceSettings(settings);
+    $("#sourceFields").disabled = false;
+    if (!settings.sources.some(source => source.enabled)) $("#sourceSettings").open = true;
+  } catch (error) {
+    $("#sourceState").textContent = "暂不可用";
+    $("#sourceResult").textContent = error.message;
+  }
+}
+$("#sourceForm").onsubmit = async event => {
+  event.preventDefault();
+  const enabled = Object.fromEntries([...document.querySelectorAll("#sourceChoices input")].map(
+    input => [input.dataset.source, input.checked]));
+  const history_lookback_hours = $("#historyHours").valueAsNumber;
+  $("#sourceFields").disabled = true;
+  $("#sourceResult").textContent = "正在保存接入设置…";
+  try {
+    const settings = await api("/api/source-settings", {enabled, history_lookback_hours});
+    renderSourceSettings(settings);
+    $("#sourceResult").textContent = "已保存，接入设置已生效";
+  } catch (error) {
+    $("#sourceResult").textContent = error.message;
+  } finally {
+    $("#sourceFields").disabled = false;
+  }
+};
+
+async function loadHistorySettings() {
+  try {
+    const settings = await api("/api/history-settings");
+    $("#retentionDays").value = settings.content_retention_days;
+    $("#historyFields").disabled = false;
+  } catch (error) {
+    $("#historyResult").textContent = "本机历史设置暂不可用。";
+  }
+}
+
+function resetHistoryView() {
+  historyRevision += 1;
+  items = [];
+  filter = "all";
+  renderedChipsKey = "";
+  rendered.clear();
+  summaryData.clear();
+  expanded.clear();
+  pendingClicks.clear();
+  closeOriginal();
+  showJob(null);
+  $("#jobStatus").replaceChildren();
+  delete $("#jobStatus").dataset.key;
+  lastStatus = "";
+  renderChips();
+  renderList(true);
+}
+
+function closeOriginal() {
+  originalItem = null;
+  lastParagraph = null;
+  $("#originalPanel").hidden = true;
+  $("#originalParagraphs").replaceChildren();
+}
+
+$("#retentionForm").onsubmit = async event => {
+  event.preventDefault();
+  const fields = $("#historyFields");
+  if (fields.disabled) return;
+  const content_retention_days = $("#retentionDays").valueAsNumber;
+  if (!Number.isInteger(content_retention_days) || content_retention_days < 0 || content_retention_days > 3650) {
+    $("#historyResult").textContent = "请输入 0 至 3650 的整数天数。";
+    return;
+  }
+  fields.disabled = true;
+  $("#historyResult").textContent = "正在保存保留期限…";
+  try {
+    const settings = await api("/api/history-settings", {content_retention_days});
+    $("#retentionDays").value = settings.content_retention_days;
+    $("#historyResult").textContent = settings.deleted_count > 0
+      ? `保留期限已保存，已清理 ${settings.deleted_count} 条超期记录。`
+      : "保留期限已保存。";
+    if (settings.deleted_count > 0) {
+      resetHistoryView();
+      await Promise.all([refresh(), refreshStatus()]);
+    }
+  } catch (error) {
+    $("#historyResult").textContent = `保存保留期限失败。 ${error.message}`;
+  } finally {
+    fields.disabled = false;
+  }
+};
+
+function showClearHistoryConfirmation(open) {
+  $("#clearHistory").hidden = open;
+  $("#clearHistoryConfirmation").hidden = !open;
+  $(open ? "#cancelClearHistory" : "#clearHistory").focus();
+}
+
+$("#clearHistory").onclick = () => showClearHistoryConfirmation(true);
+$("#cancelClearHistory").onclick = () => showClearHistoryConfirmation(false);
+$("#confirmClearHistory").onclick = async () => {
+  const fields = $("#historyFields");
+  if (fields.disabled || $("#clearHistoryConfirmation").hidden) return;
+  fields.disabled = true;
+  $("#historyResult").textContent = "正在清除本机听读历史…";
+  let cleared = false;
+  try {
+    const result = await api("/api/clear-history", {confirm: true});
+    resetHistoryView();
+    cleared = true;
+    $("#historyResult").textContent = `已清除 ${result.deleted_count} 条听读记录及朗读缓存。`;
+    await Promise.all([refresh(), refreshStatus()]);
+  } catch (error) {
+    $("#historyResult").textContent = `清除本机历史失败。 ${error.message}`;
+  } finally {
+    fields.disabled = false;
+    if (cleared) showClearHistoryConfirmation(false);
+  }
+};
+
+let modelProviders=[];
+async function modelSettings() {
+  if (publicPreview) return;
+  const cfg = await api('/api/highlights-settings');
+  modelProviders=cfg.providers;
+  $('#modelProvider').replaceChildren(...modelProviders.map(p=>new Option(p.label,p.id)));
+  $('#modelProvider').value=cfg.provider;
+  $('#modelName').value=cfg.model;
+  $('#cloudEnabled').checked = cfg.enabled;
+  $('#modelState').textContent = `${cfg.enabled ? '已启用' : '未启用'} · ${cfg.key_present ? '密钥已配置' : '缺少密钥'} · ${cfg.model}`;
+  $('#disclosure').textContent = cfg.disclosure;
+}
+function changeProvider() {
+  if (publicPreview) return;
+  const p=modelProviders.find(p=>p.id===$('#modelProvider').value);
+  if (!p) return;
+  $('#modelName').value=p.default_model;
+  $('#apiKey').value='';
+  $('#cloudEnabled').checked=false;
+  $('#disclosure').textContent=`启用后，主动使用听重点（含快捷键和服务）可能将所选或已确认的原文、原句编号、来源名称、范围和可确认的同回合问题发送至${p.label}。整理长文时会把听稿与依据交给同一服务商复核，必要时会重写，复杂修复报告最多重写两次。多次调用可能分别计费。语音在本机合成。`;
+  $('#settingsResult').textContent='请重新确认发送范围后保存';
+}
+async function saveModelSettings() {
+  if (publicPreview) return;
+  const body = {enabled: $('#cloudEnabled').checked, provider: $('#modelProvider').value, model: $('#modelName').value.trim()};
+  if ($('#apiKey').value.trim()) body.api_key = $('#apiKey').value.trim();
+  try { await api('/api/highlights-settings', body); $('#settingsResult').textContent = '已保存'; }
+  catch (e) { $('#settingsResult').textContent = e.message; }
+  finally { $('#apiKey').value = ''; }
+  await modelSettings();
+}
+function showJob(job) {
+  if (publicPreview) return;
+  currentJob = job;
+  const box = $('#jobStatus');
+  if (!job || ['cancelled','completed'].includes(job.status)) { box.hidden=true; return; }
+  box.hidden=false;
+  const key = JSON.stringify(job);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const id = job.item_id;
+  box.innerHTML = `<b>${esc(job.message || '正在整理重点')}</b>` + (job.status === 'failed' ? `
+    <div class="actions"><button onclick="listenHighlights('${id}')">重试</button>
+    <button onclick="playItem('${id}','full')">听原文</button>
+    <button onclick="document.querySelector('#modelSettings').open=true">模型设置</button></div>` : '');
+}
+async function listenHighlights(id) {
+  if (publicPreview || pendingClicks.has(id)) return;
+  const revision = historyRevision;
+  pendingClicks.add(id);
+  showJob({item_id:id,status:'generating',message: '正在整理重点'});
+  try {
+    const job = await api(`/api/items/${id}/listen-highlights`, {method:'ai'});
+    if (revision !== historyRevision) return;
+    showJob(job);
+    await refresh();
+  } catch (e) {
+    if (revision === historyRevision) showJob({item_id:id,status:'failed',message:e.message});
+  } finally {
+    if (revision === historyRevision) pendingClicks.delete(id);
+  }
+}
+async function listenPasted() {
+  if (publicPreview) return;
+  const text = $('#pasteBox').value.trim();
+  if (!text) { alert('请先粘贴文字'); return; }
+  const revision = historyRevision;
+  try {
+    const job = await api('/api/highlights-selection',{text,scope:'imported'});
+    if (revision !== historyRevision) return;
+    showJob(job);
+    await refresh();
+  } catch (e) {
+    if (revision === historyRevision) alert(e.message);
+  }
+}
+function highlightHtml(it) {
+  if (publicPreview) return '';
+  const h=it.highlight;
+  if (!h || h.status !== 'ready') return '';
+  const role=h.semantic_reviewed ? {conclusion:'主旨',reason:'要点',action:'下一步'}
+    : {conclusion:'结论',reason:'理由 / 条件',action:'下一步'};
+  const actor={user:'你',assistant:'助手',other:'原文指定的人',none:'无明确责任人'};
+  const validationNote = h.method === 'ai' && h.strict_validation === false
+    ? `<p class="hint">${esc(h.validation_note || '宽松校验')}</p>` : '';
+  return `<section class="summary"><b>${h.method === 'ai' ? 'AI 听稿' : '本地摘句（非AI听稿）'}</b>
+    <span class="hint"> · ${esc(h.engine)} · ${h.scope === 'reply' ? '整条回复' : h.scope === 'selection' ? '所选内容' : '本次导入内容'}</span>
+    ${validationNote}
+    ${(h.sentences||[]).map((v,n)=>`<div class="highlight-sentence"><span class="badge">${role[v.role]||esc(v.role)}</span>
+    <p>${esc(v.text)}</p>${v.role === 'action' ? `<small>责任人：${actor[v.actor]||esc(v.actor)}</small>` : ''}
+    ${v.evidence?.length ? '<details><summary>查看依据和回听原文</summary>' : ''}
+    ${(v.evidence||[]).map((ev,k)=>`<div><small>原段 ${Number(ev.paragraph)}：${esc(ev.quote)}</small>
+    <button onclick="playEvidence('${it.id}','${h.cache_key}',${n},${k})">听这段原文</button></div>`).join('')}
+    ${v.evidence?.length ? '</details>' : '<small>全文综合判断</small>'}</div>`).join('')}</section>`;
+}
+async function showOriginal(id, paragraph) {
+  const revision = historyRevision;
+  const item=await api(`/api/items/${id}`);
+  if (revision !== historyRevision) return;
+  originalItem=id; lastParagraph=null;
+  $('#originalParagraphs').innerHTML=item.paragraphs.map(p=>`<div class="original-para" data-paragraph="${p.number}"><small>原段 ${p.number}</small><br>${esc(p.text)}</div>`).join('');
+  $('#originalPanel').hidden=false;
+  if (paragraph) followParagraph(paragraph);
+  else $('#originalPanel').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function followParagraph(number) {
+  if (!number || number === lastParagraph) return;
+  lastParagraph=number;
+  document.querySelectorAll('.original-para').forEach(e=>e.classList.toggle('active', Number(e.dataset.paragraph)===number));
+  if ($('#followAudio').checked) document.querySelector(`.original-para[data-paragraph="${number}"]`)?.scrollIntoView({block:'center',behavior:'smooth'});
+}
+async function playEvidence(id,key,sentence,evidence) {
+  if (publicPreview) return;
+  const revision = historyRevision;
+  try {
+    const result=await api(`/api/items/${id}/play-evidence`,{cache_key:key,sentence_index:sentence,evidence_index:evidence});
+    if (revision === historyRevision) await showOriginal(id,result.paragraph);
+  } catch (e) {
+    if (revision !== historyRevision) return;
+    alert(`${e.message}。将打开本条原文供核对。`);
+    await showOriginal(id);
+  }
+}
+
+function fmtTime(ts) {
+  return new Date(ts * 1000).toLocaleString("zh-CN", { hour12: false });
+}
+
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" },
+                       body: JSON.stringify(body) } : {};
+  const resp = await fetch(path, opts);
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || resp.statusText);
+  return data;
+}
+
+function sigOf(it) {
+  if (publicPreview) return `${it.chars}|${it.created_at}`;
+  return `${it.status}|${it.has_summary}|${it.summary_failed}|${it.chars}|${it.created_at}|${it.highlight?.cache_key||""}`;
+}
+
+function summaryHtml(id, s) {
+  if (publicPreview || !s) return "";
+  if (s.status !== "ready") {
+    return `<div class="summary"><h4>摘要不可用</h4><p class="hint">${(s.errors||[]).join("；")||"可直接朗读原文"}</p></div>`;
+  }
+  const kps = (s.key_points || []).map(k => `<li>${k.text}</li>`).join("");
+  const its = (s.items || []).map(i => `
+    <div class="item-row">
+      <b>[${i.type}]</b> ${i.description}
+      <span class="hint">（${i.certainty}）</span>
+      <div class="ev">依据：${(i.evidence && i.evidence.quote) || "—"}</div>
+    </div>`).join("");
+  return `<div class="summary">
+    <h4>结论</h4><p>${s.conclusion || "—"}</p>
+    ${kps ? `<h4>关键点</h4><ul>${kps}</ul>` : ""}
+    <h4>需要你处理</h4>${its || '<p class="hint">未识别到明确需要你处理的事项</p>'}
+    <p class="hint">摘要引擎：${s.engine}${s.fallback ? "（兜底）" : ""} ·
+      <a href="#" onclick="playItem('${id}','summary');return false">▶ 朗读 AI 摘要</a></p>
+  </div>`;
+}
+
+function cardHtml(it) {
+  const isOpen = expanded.has(it.id);
+  const body = isOpen ? it.text : it.preview + (it.chars > 200 ? '…' : '');
+  const question = publicPreview ? "" : `<span>${it.has_question ? '有同回合问题' : '仅依据当前文本'}</span>`;
+  const highlightButton = publicPreview ? "" : `<button class="primary" onclick="listenHighlights('${it.id}')">▶ 听重点</button>`;
+  const readButtonClass = publicPreview ? ' class="primary"' : '';
+  return `<div class="meta"><span class="badge">${esc(it.source_label)}</span><span>${fmtTime(it.created_at)}</span>
+    <span>${it.chars} 字</span>${question}</div>
+    <div class="body-text ${isOpen ? '' : 'clip'}">${esc(body)}</div>
+    <div class="actions">
+      ${highlightButton}
+      <button${readButtonClass} onclick="playItem('${it.id}','full')">朗读原文</button>
+      <button onclick="showOriginal('${it.id}')">查看本条原文</button>
+    </div>${highlightHtml(it)}`;
+}
+
+function renderChips() {
+  const key = items.map(i => i.source + ":" + i.source_label).sort().join(",") + "|filter:" + filter;
+  if (key === renderedChipsKey) return;
+  renderedChipsKey = key;
+  const box = $("#sourceChips");
+  let html = `<span class="chip ${filter === "all" ? "active" : ""}" data-source="all">全部来源</span>`;
+  const seen = {};
+  for (const it of items) seen[it.source] = it.source_label;
+  for (const [id, label] of Object.entries(seen)) {
+    html += `<span class="chip ${filter === id ? "active" : ""}" data-source="${id}">${label}</span>`;
+  }
+  box.innerHTML = html;
+  box.querySelectorAll(".chip").forEach(ch => ch.onclick = () => {
+    filter = ch.dataset.source;
+    renderedChipsKey = "";
+    renderChips();
+    renderList(true);
+  });
+}
+
+function renderList(force = false) {
+  const box = $("#list");
+  const shown = items.filter(it => filter === "all" || it.source === filter);
+
+  if (!shown.length) {
+    if (force || box.dataset.empty !== "1") {
+      box.innerHTML = '<div class="empty">暂无内容。你可以粘贴文字，或者在「来源与隐私」中开启自动接入。</div>';
+      box.dataset.empty = "1";
+      rendered.clear();
+    }
+    return;
+  }
+  if (box.dataset.empty === "1") { box.innerHTML = ""; delete box.dataset.empty; }
+
+  // 1) 只替换内容有变化的卡片；未变化的卡片 DOM 原样保留（不闪烁）
+  for (const it of shown) {
+    const sig = sigOf(it);
+    let el = box.querySelector(`.card[data-id="${it.id}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "card";
+      el.dataset.id = it.id;
+      el.innerHTML = cardHtml(it);
+      box.appendChild(el);              // 先挂载；下方顺序检查会移到正确位置
+      rendered.set(it.id, sig);
+      if (!publicPreview && it.has_summary && !summaryData.has(it.id)) loadSummary(it.id);
+    } else if (rendered.get(it.id) !== sig || force) {
+      el.innerHTML = cardHtml(it);
+      rendered.set(it.id, sig);
+    }
+  }
+
+  // 2) 移除已消失的卡片
+  for (const el of [...box.querySelectorAll(".card[data-id]")]) {
+    if (!shown.some(it => it.id === el.dataset.id)) {
+      rendered.delete(el.dataset.id);
+      summaryData.delete(el.dataset.id);
+      el.remove();
+    }
+  }
+
+  // 3) 仅当顺序变化时才移动节点
+  const desired = shown.map(it => it.id).join(",");
+  const current = [...box.querySelectorAll(".card[data-id]")].map(el => el.dataset.id).join(",");
+  if (desired !== current) {
+    for (const it of shown) {
+      const el = box.querySelector(`.card[data-id="${it.id}"]`);
+      if (el) box.appendChild(el);
+    }
+  }
+}
+
+async function loadSummary(id) {
+  if (publicPreview) return;
+  const revision = historyRevision;
+  try {
+    const detail = await api(`/api/items/${id}`);
+    if (revision === historyRevision && detail.summary) {
+      summaryData.set(id, detail.summary);
+      const slot = document.querySelector(`.card[data-id="${id}"] .summary-slot`);
+      if (slot) slot.innerHTML = summaryHtml(id, detail.summary);
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+function toggleText(id) {
+  const el = document.querySelector(`.card[data-id="${id}"] .body-text`);
+  const it = items.find(x => x.id === id);
+  if (!el || !it) return;
+  if (expanded.has(id)) { expanded.delete(id); el.classList.add("clip"); el.textContent = it.preview + (it.chars > 200 ? "…" : ""); }
+  else { expanded.add(id); el.classList.remove("clip"); el.textContent = it.text; }
+  const btn = document.querySelector(`.card[data-id="${id}"] .actions button`);
+  if (btn) btn.textContent = expanded.has(id) ? "收起" : "查看全文";
+}
+
+async function summarize(id) {
+  if (publicPreview) return;
+  const revision = historyRevision;
+  const slot = document.querySelector(`.card[data-id="${id}"] .summary-slot`);
+  if (slot) slot.innerHTML = '<p class="hint">正在提取摘要……</p>';
+  try {
+    const result = await api(`/api/items/${id}/summarize`, {});
+    if (revision !== historyRevision) return;
+    summaryData.set(id, result);
+    if (slot) slot.innerHTML = summaryHtml(id, result);
+    await refresh();
+  } catch (e) {
+    if (revision === historyRevision && slot) slot.innerHTML = `<p class="hint">摘要失败：${e.message}</p>`;
+  }
+}
+
+async function playItem(id, mode) {
+  if (publicPreview && mode !== "full") return;
+  const revision = historyRevision;
+  try {
+    await api(`/api/items/${id}/play`, { mode });
+    if (revision === historyRevision) await refreshStatus();
+  } catch (e) {
+    if (revision === historyRevision) alert("播放失败：" + e.message);
+  }
+}
+
+async function ingestText() {
+  const text = $("#pasteBox").value.trim();
+  if (!text) { alert("请先粘贴一段文字"); return; }
+  const revision = historyRevision;
+  try {
+    await api("/api/ingest", { text });
+    if (revision !== historyRevision) return;
+    $("#pasteBox").value = "";
+    await refresh();
+  } catch (e) {
+    if (revision === historyRevision) alert("导入失败：" + e.message);
+  }
+}
+
+async function refreshStatus() {
+  const revision = historyRevision;
+  try {
+    const st = await api("/api/status");
+    if (revision !== historyRevision) return;
+    const p = st.player;
+    showJob(p.highlight_job);
+    if (p.item_id === originalItem && p.paragraph && p.mode === 'original_evidence') followParagraph(p.paragraph);
+    const voiceSel = $("#voiceSel"), rateSel = $("#rateSel");
+    if (st.voices && [...voiceSel.options].map(o => o.value).join("|") !== st.voices.join("|")) {
+      voiceSel.replaceChildren(...st.voices.map(v => new Option(v, v)));
+    }
+    if (st.voice && voiceSel.value !== st.voice) voiceSel.value = st.voice;
+    const rate = Number(st.rate);
+    if (rate && ![...rateSel.options].some(o => Number(o.value) === rate)) {
+      rateSel.add(new Option(`${rate}×`, rate));
+    }
+    if (rate && Number(rateSel.value) !== rate) rateSel.value = rate;
+    const active = p.state === "playing" || p.state === "paused" || p.state === "error";
+    const modes = { selection_selection: "所选", selection_to_end: "续读" };
+    if (!publicPreview) Object.assign(modes, { highlights: "听重点", local_highlights: "本地摘句", original_evidence: "对应原段", summary: "摘要" });
+    const mode = modes[p.mode] || "全文";
+    const desc = p.state === "error" ? (p.error?.message || "播放失败，请重试")
+      : active ? `${mode} · ${p.voice} · ${p.rate}×` : "";
+    const key = `${p.state}|${p.preparing}|${p.error?.id || ""}|${desc}`;
+    if (key === lastStatus) return;   // 状态没变不碰 DOM
+    lastStatus = key;
+    const pill = $("#playerPill");
+    pill.className = "pill " + (p.state === "playing" ? "playing" : p.state === "paused" ? "paused" : "idle");
+    pill.textContent = p.preparing ? (p.message || "准备中") : ({ playing: "播放中", paused: "已暂停", error: "播放失败", stopped: "已停止", idle: "空闲" }[p.state] || p.state);
+    $("#playerDetail").textContent = desc;
+    $("#pauseBtn").textContent = p.state === "paused" ? "继续" : "暂停";
+  } catch (e) { /* 服务暂不可达 */ }
+}
+
+async function refresh() {
+  const revision = historyRevision;
+  try {
+    const received = await api("/api/items?limit=100");
+    if (revision !== historyRevision) return;
+    items = received;
+    if (originalItem && !items.some(item => item.id === originalItem)) closeOriginal();
+    renderChips();
+    renderList();
+  } catch (e) { /* 服务暂不可达 */ }
+}
+
+$("#pauseBtn").onclick = async () => {
+  const st = await api("/api/status");
+  await api(st.player.state === "paused" ? "/api/resume" : "/api/pause", {});
+  refreshStatus();
+};
+$("#stopBtn").onclick = async () => { await api("/api/stop", {}); refreshStatus(); };
+async function applyPlaybackSetting(setting) {
+  try { await api("/api/playback-settings", setting); }
+  catch (e) { alert("更改播放设置失败：" + e.message); }
+  await refreshStatus();
+}
+$("#voiceSel").onchange = e => applyPlaybackSetting({ voice: e.target.value });
+$("#rateSel").onchange = e => applyPlaybackSetting({ rate: Number(e.target.value) });
+
+$('#originalPanel').addEventListener('wheel', () => { $('#followAudio').checked=false; }, {passive:true});
+$('#originalPanel').addEventListener('touchmove', () => { $('#followAudio').checked=false; }, {passive:true});
+loadSourceSettings();
+loadHistorySettings();
+if (!publicPreview) modelSettings().catch(()=>{});
+refresh(); refreshStatus();
+setInterval(refresh, 3000);
+setInterval(refreshStatus, 1500);
+</script>
+</body>
+</html>
