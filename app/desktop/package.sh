@@ -16,8 +16,8 @@ image="$stage/image"
 mkdir "$image"
 ditto --norsrc --noextattr --noacl "$source" "$image/AI听读助手.app"
 ln -s /Applications "$image/Applications"
-cp 安装说明.txt "$image/安装说明.txt"
-chmod 644 "$image/安装说明.txt"
+cp 安装说明.txt "$image/安装与升级说明.txt"
+chmod 644 "$image/安装与升级说明.txt"
 "$AI_READER_PYTHON" - "$image" <<'PY'
 from ds_store import DSStore
 from pathlib import Path
@@ -32,12 +32,12 @@ with DSStore.open(str(Path(sys.argv[1])/'.DS_Store'),'w+') as store:
                         'textSize':14.0,'labelOnBottom':True,'showIconPreview':False,
                         'showItemInfo':False, 'scrollPositionX':0.0,'scrollPositionY':0.0}
     store['.']['vstl']=('type',b'icnv')
-    for f, position in [('AI听读助手.app',(146,82)),('Applications',(473,82)),('安装说明.txt',(310,198))]:
+    for f, position in [('AI听读助手.app',(146,82)),('Applications',(473,82)),('安装与升级说明.txt',(310,198))]:
         store[f]['Iloc']=position
 PY
 name="AI-Listen-Assistant-macOS-arm64.dmg"
 output="../shell/build/$name"
-hdiutil create -quiet -fs HFS+ -volname "AI 听读助手  ·  拖入应用程序" -format UDZO -srcfolder "$image" "$stage/$name"
+hdiutil create -quiet -fs HFS+ -volname "AI 听读助手 18 · 升级先读说明" -format UDZO -srcfolder "$image" "$stage/$name"
 hdiutil verify -quiet "$stage/$name"
 mv "$stage/$name" "$output"
 (cd ../shell/build && shasum -a 256 "$name" > "$name.sha256")

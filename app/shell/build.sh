@@ -50,6 +50,8 @@ fi
   --include='/web/index.html' --include='/PUBLIC_PREVIEW' --exclude='*' ../ai_reader/ "$BACKEND/"
 
 if $desktop; then
+  # 免编译版与开发版使用独立标识，防止 macOS 把开发环境的菜单栏显示设置带到用户版。
+  plutil -replace CFBundleIdentifier -string io.github.ayesyes.ai-listen-assistant "$APP/Contents/Info.plist"
   echo "== 生成首次设置清单和应用图标 =="
   "${AI_READER_PYTHON:-python3.11}" -B -I ../desktop/manifest.py > "$APP/Contents/Resources/Setup.json"
   swift ../desktop/Icon.swift "$stage/Reader.iconset"

@@ -37,6 +37,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
 #if AI_READER_DESKTOP
     private var setupWindow: SetupWindow?
+
+    // 只迁移界面选择。权限由 macOS 对当前应用判断，菜单栏位置由新标识独立保存。
+    static func migratePanelPreferences(_ defaults: UserDefaults = .standard,
+                                        previous: [String: Any]? = nil) {
+        let marker = "didMigratePanelPreferencesV1"
+        guard !defaults.bool(forKey: marker) else { return }
+        let old = previous ?? defaults.persistentDomain(forName: "io.aireader.shell") ?? [:]
+        for key in ["miniPanelHidden", SelectionWatcher.enabledPreferenceKey] {
+            if defaults.object(forKey: key) == nil, let value = old[key] as? Bool {
+                defaults.set(value, forKey: key)
+            }
+        }
+        defaults.set(true, forKey: marker)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let setupWindow { setupWindow.show() }
         else if !flag { showWeb() }
@@ -47,6 +62,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationDidFinishLaunching(_ notification: Notification) {
         ShellLog.write("shell launched")
 #if AI_READER_DESKTOP
+        // 访达可能列出归档副本。重复打开时保留先启动的实例及其播放位置。
+        if let id = Bundle.main.bundleIdentifier,
+           let existing = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+               .first(where: { !$0.isTerminated && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                              && $0.isFinishedLaunching }) {
+            existing.activate(options: [])
+            NSApp.terminate(nil)
+            return
+        }
+        Self.migratePanelPreferences()
         do {
             let setup = try DesktopSetup.packaged()
             if !setup.ready {
@@ -93,11 +118,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func installStatusMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.autosaveName = "AIListenPlayback"
         if let btn = statusItem.button {
             btn.image = NSImage(systemSymbolName: "headphones",
                                 accessibilityDescription: "AI 听读助手")
         }
         statusItem.menu = buildMenu()
+        #if AI_READER_DESKTOP
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let item = self?.statusItem else { return }
+            let onScreen = item.button?.window.map { win in
+                NSScreen.screens.contains { $0.frame.intersects(win.frame) }
+            } ?? false
+            ShellLog.write("playback menu requested=\(item.isVisible) onScreen=\(onScreen) accessibility=\(AXIsProcessTrusted())")
+        }
+        #endif
     }
 
     func buildMenu() -> NSMenu {

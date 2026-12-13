@@ -153,6 +153,30 @@ enum SelfTest {
         APIClient.transport = fake
         let model = MiniModel()
 
+#if AI_READER_DESKTOP
+        let prefsSuite = "io.aireader.tests.\(UUID().uuidString)"
+        if let prefs = UserDefaults(suiteName: prefsSuite) {
+            defer { prefs.removePersistentDomain(forName: prefsSuite) }
+            let enabled = SelectionWatcher.enabledPreferenceKey
+            let old = ["miniPanelHidden": true, enabled: true, SelectionWatcher.permissionPromptedPreferenceKey: true]
+            AppDelegate.migratePanelPreferences(prefs, previous: old)
+            check("panel_preferences_only", prefs.bool(forKey: "miniPanelHidden") && prefs.bool(forKey: enabled)
+                  && prefs.object(forKey: SelectionWatcher.permissionPromptedPreferenceKey) == nil)
+            prefs.set(false, forKey: enabled)
+            AppDelegate.migratePanelPreferences(prefs, previous: old)
+            check("keep_new_user_choices", !prefs.bool(forKey: enabled))
+        }
+#endif
+        // 关闭完整面板不会释放仍由 WebPanel 持有的 NSWindow。
+        let fullPanel = WebPanel.makeWindow()
+        check("web_panel_reusable_after_close", !fullPanel.isReleasedWhenClosed)
+        if !fullPanel.isReleasedWhenClosed {
+            for _ in 0..<3 {
+                autoreleasepool { fullPanel.close() }
+            }
+            check("web_panel_survives_close", fullPanel.contentView != nil && !fullPanel.isVisible)
+        }
+
         // 状态映射：暂停 / 准备中 / 播放中 / 待命中 / 引擎未运行 / 所选模式
         fake.statusResponse = statusFixture(state: "paused", mode: "full")
         model.refresh()
