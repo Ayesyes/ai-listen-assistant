@@ -153,7 +153,7 @@
     <p><label>听稿服务商 <select id="modelProvider" onchange="changeProvider()"></select></label></p>
     <p><label>模型名称 <input id="modelName" type="text" autocomplete="off" placeholder="填写账号支持的模型名称"></label></p>
     <p id="disclosure">选择听稿服务商后显示可发送的数据范围。</p>
-    <p class="hint">这里只接各服务商的标准 API。DeepSeek 按量付费；GLM 不使用 Coding Plan 编程套餐端点。发声仍由本机语音模型完成。</p>
+    <p class="hint">应用不附带 API Key。要听 AI 重点，请填写你自己的 DeepSeek、DashScope 或智谱标准 API Key，费用由你的账号承担。GLM 不使用 Coding Plan 编程套餐端点。原文朗读在本机完成，无需密钥。</p>
     <label><input type="checkbox" id="cloudEnabled"> 我同意上述发送范围，启用 AI 听稿</label>
     <p><label>所选服务商的标准 API Key（仅保存在本机私有文件，不回显）<br><input id="apiKey" type="password" autocomplete="new-password" placeholder="已配置时可留空" style="width:100%;padding:8px"></label></p>
     <button onclick="saveModelSettings()">保存设置</button> <span id="settingsResult" role="status"></span>
@@ -169,6 +169,7 @@
     <textarea id="pasteBox" rows="3" style="width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px" placeholder="粘贴要听的内容，建议仅包含一条回复或一篇文章。"></textarea>
     <div class="actions">
       <button class="primary preview-excluded" onclick="listenPasted()">听这段重点</button>
+      <button class="preview-excluded" onclick="readPastedLocally()">朗读原文 · 本机</button>
       <button class="preview-excluded" onclick="ingestText()">只导入列表</button>
       <button class="primary preview-only" onclick="ingestText()">导入文字</button>
     </div>
@@ -387,6 +388,18 @@ async function listenHighlights(id) {
     if (revision === historyRevision) showJob({item_id:id,status:'failed',message:e.message});
   } finally {
     if (revision === historyRevision) pendingClicks.delete(id);
+  }
+}
+async function readPastedLocally() {
+  const text = $('#pasteBox').value.trim();
+  if (Array.from(text).length < 4) { alert('请先粘贴至少 4 个字符'); return; }
+  if (Array.from(text).length > 20000) { alert('内容超过 20,000 字符，请分段朗读'); return; }
+  const revision = historyRevision;
+  try {
+    await api('/api/play-selection', {text, mode: 'selection'});
+    if (revision === historyRevision) await refresh();
+  } catch (e) {
+    if (revision === historyRevision) alert(e.message);
   }
 }
 async function listenPasted() {

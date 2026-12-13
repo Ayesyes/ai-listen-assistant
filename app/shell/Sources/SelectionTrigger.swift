@@ -227,7 +227,7 @@ enum SelectionTrigger {
 
     private static func poll() {
         guard var attempt = current, !attempt.polling else { return }
-        if !attempt.announcedPlayback, Date().timeIntervalSince(attempt.startedAt) > 90 {
+        if !attempt.announcedPlayback, Date().timeIntervalSince(attempt.startedAt) > 180 {
             let ticket = attempt.token
             commands.async {
                 if isCurrent(ticket) { _ = APIClient.post("api/stop") }

@@ -22,7 +22,9 @@ final class WebPanel {
             // 完整面板用普通窗口层级：悬浮窗（floating）始终在其之上，
             // 打开完整面板不会把悬浮窗盖住。
             win.level = .normal
-            let web = WKWebView(frame: rect)
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            let web = WKWebView(frame: rect, configuration: configuration)
             win.contentView = web
             win.center()
             window = win

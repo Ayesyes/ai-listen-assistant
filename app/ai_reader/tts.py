@@ -89,13 +89,13 @@ class QwenTTSEngine:
     def is_loaded(self) -> bool:
         return self._model is not None
 
-    def load(self, timeout_s: float = 60.0) -> float:
+    def load(self, timeout_s: float = 150.0) -> float:
         with self._lock:
             if self._model is not None:
                 return 0.0
             if not self.model_path.exists():
-                raise TTSError(f"未找到本地语音模型。运行 app/setup.sh --download-model，"
-                               f"或检查模型路径：{self.model_path}")
+                raise TTSError("未找到本地语音模型。安装版请退出后重新打开并完成下载，"
+                               "源码版请检查模型路径或运行 app/setup.sh --download-model。")
             started = time.perf_counter()
             from mlx_audio.tts.utils import load_model  # 延迟导入
             self._model = load_model(self.model_path)

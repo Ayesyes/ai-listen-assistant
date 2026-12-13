@@ -124,7 +124,11 @@ enum ServiceManager {
             return editionConflict
         }
         if backendLaunchPaths() == nil {
+#if AI_READER_DESKTOP
+            return "本地语音组件未就绪。请退出并重新打开 AI 听读助手以完成安装。"
+#else
             return "找不到本地引擎或 Python 环境。请按安装说明运行 app/setup.sh 并构建应用。"
+#endif
         }
         return "本地引擎未就绪，请在耳机菜单重启引擎。"
     }
@@ -146,6 +150,10 @@ enum ServiceManager {
             files.fileExists(atPath: $0.appendingPathComponent("ai_reader/cli.py").path)
         }) else { return nil }
 
+#if AI_READER_DESKTOP
+        guard let setup = try? DesktopSetup.packaged(), setup.ready else { return nil }
+        return (backend, setup.interpreter)
+#else
         let dataDir: URL
         if let override = ProcessInfo.processInfo.environment["AI_READER_DATA_DIR"], !override.isEmpty {
             dataDir = URL(fileURLWithPath: override)
@@ -163,6 +171,7 @@ enum ServiceManager {
             return (backend, legacyPython)
         }
         return nil
+#endif
     }
 
     static func isRunning() -> Bool {
@@ -186,7 +195,13 @@ enum ServiceManager {
         ShellLog.write("service not running; spawning")
         let proc = Process()
         proc.executableURL = launch.python
-        proc.arguments = ["-B", "-E", "-m", "ai_reader.cli", "serve", "--port", "8765"]
+        proc.arguments = ["-B", "-s", "-E", "-m", "ai_reader.cli", "serve", "--port", "8765"]
+#if AI_READER_DESKTOP
+        // Desktop installs use the current Mac user's configuration and local model.
+        proc.environment = ["HOME":FileManager.default.homeDirectoryForCurrentUser.path,
+                            "PATH":"/usr/bin:/bin:/usr/sbin:/sbin", "LANG":"en_US.UTF-8",
+                            "HF_HUB_OFFLINE":"1", "HF_HUB_DISABLE_TELEMETRY":"1"]
+#endif
         proc.currentDirectoryURL = launch.backend
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice

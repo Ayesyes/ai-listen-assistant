@@ -35,8 +35,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var pauseResumeMenuItem: NSMenuItem!
     private var playbackMenuObservation: AnyCancellable?
 
+#if AI_READER_DESKTOP
+    private var setupWindow: SetupWindow?
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let setupWindow { setupWindow.show() }
+        else if !flag { showWeb() }
+        return true
+    }
+#endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         ShellLog.write("shell launched")
+#if AI_READER_DESKTOP
+        do {
+            let setup = try DesktopSetup.packaged()
+            if !setup.ready {
+                setupWindow = SetupWindow(setup) { [weak self] in
+                    self?.setupWindow = nil
+                    self?.startListening(openPanel: true)
+                }
+                setupWindow?.show()
+                return
+            }
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+#endif
+        startListening(openPanel: false)
+    }
+
+    private func startListening(openPanel: Bool) {
         let engineReady = ServiceManager.ensureRunning()
         serviceProvider = ServiceProvider.install()
         hotKeys = HotKeys()
@@ -54,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         installStatusMenu()
         miniPanel.restoreVisibility()
+        if openPanel && engineReady { showWeb() }
         if !engineReady {
             PlaybackStatusCenter.shared.showFailure(ServiceManager.previewConnectionError(), actions: [])
         }
